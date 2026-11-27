@@ -178,6 +178,10 @@ tests cover:
 * strict callback results, exceptions, and nonlocal exits;
 * mutation and identity when no link exists.
 
+The ASan CI job runs the Rust core tests with leak detection, then runs the
+Ruby tests and GC stress suite with both Ruby and the extension instrumented.
+Leak detection is disabled for Ruby because it retains allocations at exit.
+
 The tests restore `GC.stress` in `ensure`. Run them separately from timing
 tests. Fuzzing uses the committed `fuzz/autolink.dict` dictionary and has a time
 limit. Run the commands above from the repository root. Add each minimized

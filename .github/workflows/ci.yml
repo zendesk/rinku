@@ -56,6 +56,37 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test -p rinku-core --locked
 
+  asan:
+    name: Ruby and Rust AddressSanitizer
+    # ruby/setup-ruby provides asan-release on Ubuntu 24.04 x64.
+    runs-on: ubuntu-24.04
+    env:
+      # Keep sanitizer instrumentation out of Cargo's host build tools.
+      CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
+      RUSTFLAGS: -Zsanitizer=address -Cforce-frame-pointers=yes
+      # Ruby retains allocations at exit; check leaks in the standalone core tests.
+      ASAN_OPTIONS: detect_leaks=0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+          components: rust-src
+      - name: Test the Rust core under ASan
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+        run: cargo test -Zbuild-std -p rinku-core --locked
+      - run: sudo apt-get install -y libclang-dev
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: asan-release
+          bundler-cache: true
+      - name: Test the extension under ASan, including GC stress
+        env:
+          RB_SYS_CARGO_PROFILE: dev
+          RB_SYS_EXTRA_CARGO_ARGS: --locked -Zbuild-std
+        run: bundle exec rake test gc_stress
+
   miri:
     runs-on: ubuntu-latest
     steps:
