@@ -146,9 +146,6 @@ fn scan_domain(data: &[u8], short: bool) -> usize {
 }
 
 fn trim_link_end_once(data: &[u8], mut end: usize) -> usize {
-    if let Some(i) = data[..end].iter().position(|&c| c == b'<') {
-        end = i;
-    }
     while end > 0 {
         match data[end - 1] {
             // C's `strchr` also matches the terminating NUL byte.
