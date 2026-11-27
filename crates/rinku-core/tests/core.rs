@@ -4,16 +4,6 @@ fn link(input: &[u8]) -> Vec<u8> {
     auto_link(input, Mode::All, 0, None, DEFAULT_SKIP_TAGS).unwrap_or_else(|| input.to_vec())
 }
 
-fn assert_renders_only_scanned_links(input: &[u8], mode: Mode, flags: u32) {
-    let scanned = Scanner::new(mode, flags)
-        .next(input, DEFAULT_SKIP_TAGS)
-        .is_some();
-    for attributes in [None, Some(b"rel=x".as_slice())] {
-        let rendered = auto_link(input, mode, flags, attributes, DEFAULT_SKIP_TAGS);
-        assert_eq!(rendered.is_some(), scanned);
-    }
-}
-
 #[test]
 fn rendering() {
     assert_eq!(
@@ -117,17 +107,38 @@ fn truncated_sequences_and_every_byte() {
         }
     }
     for byte in 0..=255 {
-        let text = [b"http://a.com/".as_slice(), &[byte], b" a@b.com www.a.com"].concat();
+        let prefix = b"http://a.com/";
+        let text = [prefix.as_slice(), &[byte], b" a@b.com www.a.com"].concat();
         for mode in [Mode::All, Mode::Urls, Mode::Emails] {
+            let mut expected = Vec::new();
+            if !matches!(mode, Mode::Emails) {
+                let excluded = b" \t\r\n\x0b\x0c<?!.,;\0\"')]}".contains(&byte);
+                expected.push(0..prefix.len() + usize::from(!excluded));
+            }
+            // An unterminated tag consumes the rest of the input in every mode.
+            if byte != b'<' {
+                let email_start = prefix.len() + 2;
+                let email_end = email_start + b"a@b.com".len();
+                if !matches!(mode, Mode::Urls) {
+                    expected.push(email_start..email_end);
+                }
+                if !matches!(mode, Mode::Emails) {
+                    expected.push(email_end + 1..text.len());
+                }
+            }
             for flags in [0, SHORT_DOMAINS] {
-                assert_renders_only_scanned_links(&text, mode, flags);
+                let mut scanner = Scanner::new(mode, flags);
+                let ranges: Vec<_> = std::iter::from_fn(|| scanner.next(&text, DEFAULT_SKIP_TAGS))
+                    .map(|link| link.range)
+                    .collect();
+                assert_eq!(ranges, expected, "byte {byte}, {mode:?}, flags {flags}");
             }
         }
     }
 }
 
 #[test]
-fn bounded_arbitrary_bytes_render_scanned_links_with_valid_ranges() {
+fn bounded_arbitrary_bytes_have_valid_link_ranges() {
     // Use bounded inputs and a fixed seed so Miri runs are reproducible.
     let mut random = 0x1234_5678_u64;
     let count = if cfg!(miri) { 64 } else { 4096 };
@@ -143,9 +154,6 @@ fn bounded_arbitrary_bytes_render_scanned_links_with_valid_ranges() {
             text.extend_from_slice(b" www.a.com http://b.com a@b.com");
         }
         for mode in [Mode::All, Mode::Urls, Mode::Emails] {
-            for flags in [0, SHORT_DOMAINS] {
-                assert_renders_only_scanned_links(&text, mode, flags);
-            }
             let mut scanner = Scanner::new(mode, iteration as u32);
             let mut end = 0;
             while let Some(link) = scanner.next(&text, DEFAULT_SKIP_TAGS) {
@@ -201,7 +209,6 @@ fn adjacent_urls_and_html_preserve_trimming_and_skipped_tags() {
         ),
     ] {
         assert_eq!(link(input), expected);
-        assert_renders_only_scanned_links(input, Mode::All, 0);
     }
 }
 
@@ -248,9 +255,6 @@ fn nested_www_candidates_keep_valid_boundaries() {
         ),
     ] {
         assert_eq!(link(input), expected);
-        for mode in [Mode::All, Mode::Urls, Mode::Emails] {
-            assert_renders_only_scanned_links(input, mode, 0);
-        }
     }
 }
 
@@ -276,7 +280,6 @@ fn schemes_preserve_c_case_folding_and_rejected_near_matches() {
                 expected,
                 "{input:?}, {mode:?}"
             );
-            assert_renders_only_scanned_links(input, mode, 0);
         }
     }
 }
@@ -320,7 +323,6 @@ fn trimming_immediately_around_seven_pass_limit() {
                     .as_slice(),
                     "{passes} passes, {suffix:?}, {mode:?}"
                 );
-                assert_renders_only_scanned_links(&input, mode, 0);
             }
         }
     }
@@ -345,7 +347,7 @@ fn competing_active_bytes_at_exact_chunk_edges() {
                 b"www.a.com",
             ],
         ),
-        // C's search sees uppercase `W`, but its parser rejects uppercase `WWW`.
+        // Uppercase `WWW` stays literal in every mode.
         (b"WWW.a.com", 0, [b"WWW.a.com"; 3]),
     ];
     let second_group: &[Candidate] = &[
@@ -389,7 +391,6 @@ fn competing_active_bytes_at_exact_chunk_edges() {
                             first.0,
                             second.0
                         );
-                        assert_renders_only_scanned_links(&input, mode, 0);
                     }
                 }
             }

@@ -25,8 +25,9 @@ The core preserves these C rules:
 * Punctuation trimming has a fixed iteration limit.
 
 Do not normalize these rules. The core has one dependency: `memchr` 2.8.3.
-`memchr` provides a safe byte-search API. The scanner calls it on 256-byte
-chunks. This prevents each lookahead from scanning the full unread suffix.
+`memchr` provides a safe byte-search API. URL-only and email-only modes need
+one search per lookahead. All-links mode searches two groups of candidate bytes
+in 256-byte chunks so neither search repeatedly scans the full unread suffix.
 
 `ext/rinku` pins Magnus 0.9.3 and rb-sys 0.9.130. Rust 1.100 is the minimum
 supported compiler. CI checks this version. The binding checks argument types
@@ -65,7 +66,8 @@ compares buffer addresses to detect a write. This check takes constant time and
 does not copy unchanged text after each callback. `shares_storage()` returns a
 boolean. It does not read through the pointers or create slices. If the source
 has its original length and the pointers differ, the binding takes an owned
-copy, refreshes unread bytes, and creates a new alias. An embedded string needs
+copy to replace the snapshot and creates a new alias. Only unread bytes affect
+subsequent output. An embedded string needs
 a bounded copy. Pointers exist only during the identity check. They do not
 survive a callback or allocation. Pointer equality alone would miss edits
 without the frozen alias.

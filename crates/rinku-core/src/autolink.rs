@@ -57,7 +57,7 @@ impl Scanner {
                     self.cursor += crate::html::skip_tag(&input[at..], tags);
                     continue;
                 }
-                b'w' | b'W' => match www(input, at, self.last_link_end) {
+                b'w' => match www(input, at, self.last_link_end) {
                     Ok(range) => Some(Link {
                         range,
                         kind: Kind::Www,
@@ -88,21 +88,18 @@ impl Scanner {
     }
 
     fn next_active(&self, data: &[u8]) -> Option<usize> {
-        if matches!(self.mode, Mode::Emails) {
-            return memchr::memchr2(b'<', b'@', data);
+        match self.mode {
+            Mode::Emails => return memchr::memchr2(b'<', b'@', data),
+            Mode::Urls => return memchr::memchr3(b'<', b'w', b':', data),
+            Mode::All => (),
         }
-        let emails = matches!(self.mode, Mode::All);
         let mut offset = 0;
         // Search in bounded chunks. This prevents each lookahead from scanning the full suffix.
         // `memchr` searches raw bytes and accepts invalid UTF-8.
         for chunk in data.chunks(ACTIVE_SEARCH_CHUNK_BYTES) {
-            let first = memchr::memchr3(b'<', b'w', b'W', chunk);
+            let first = memchr::memchr2(b'<', b'w', chunk);
             let rest = &chunk[..first.unwrap_or(chunk.len())];
-            let second = if emails {
-                memchr::memchr2(b':', b'@', rest)
-            } else {
-                memchr::memchr(b':', rest)
-            };
+            let second = memchr::memchr2(b':', b'@', rest);
             if let Some(found) = second.or(first) {
                 return Some(offset + found);
             }

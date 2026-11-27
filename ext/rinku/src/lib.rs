@@ -199,7 +199,7 @@ impl Source {
         })
     }
 
-    fn refresh_unread(&mut self, unread: usize) -> Result<(), Error> {
+    fn refresh(&mut self) -> Result<(), Error> {
         let Some(alias) = &mut self.alias else {
             return Ok(());
         };
@@ -208,9 +208,8 @@ impl Source {
         if self.text.len() != self.bytes.len() || shares_storage(self.text, *alias) {
             return Ok(());
         }
-        let current = bytes(self.text);
-        // Refresh unread bytes only. The renderer already owns the emitted prefix.
-        self.bytes[unread..].copy_from_slice(&current[unread..]);
+        // Only unread bytes matter: the renderer already owns the emitted prefix.
+        self.bytes = bytes(self.text);
         *alias = frozen_snapshot(self.text)?;
         Ok(())
     }
@@ -334,7 +333,7 @@ fn with_callback(
         // Render with the snapshots the callback received. Its edits affect only later links.
         let attrs = attributes.as_ref().map(Attributes::current);
         renderer.link(&source.bytes, &link, attrs, &label);
-        source.refresh_unread(link.range.end)?;
+        source.refresh()?;
         if let Some(attributes) = &mut attributes {
             attributes.refresh();
         }
